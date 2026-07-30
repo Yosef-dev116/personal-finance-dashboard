@@ -134,7 +134,6 @@ server/
 ├── db.js
 ├── index.js
 ├── init-db.js
-├── migrate-transactions.js
 ├── .env.example
 └── package.json
 ```
