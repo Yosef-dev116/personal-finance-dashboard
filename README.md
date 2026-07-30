@@ -82,15 +82,19 @@ https://personal-finance-dashboard-lrap.onrender.com
 ## Frontend
 
 - React
+- TypeScript
 - Vite
 - CSS
 - Recharts
+- Vitest
 
 ## Backend
 
 - Node.js
+- TypeScript
 - Express.js
 - REST API
+- Vitest, Supertest
 
 ## Database
 
@@ -127,13 +131,20 @@ PostgreSQL Database (Neon)
 ```text
 client/
 ├── src/
+│   ├── lib/
+│   │   ├── finance.ts
+│   │   └── finance.test.ts
+│   ├── App.tsx
+│   └── main.tsx
 ├── public/
+├── .env.example
 └── package.json
 
 server/
-├── db.js
-├── index.js
-├── init-db.js
+├── db.ts
+├── index.ts
+├── index.test.ts
+├── init-db.ts
 ├── .env.example
 └── package.json
 ```
@@ -150,24 +161,23 @@ npm run install:all
 
 ## Configure Environment Variables
 
-Copy
-
-```text
-server/.env.example
-```
-
-to
-
-```text
-server/.env
-```
-
-Add:
+Copy `server/.env.example` to `server/.env` and fill in:
 
 ```env
 OPENAI_API_KEY=your_api_key
 DATABASE_URL=your_neon_connection_string
 PORT=4000
+
+# Optional — see server/.env.example for defaults and details
+CORS_ORIGIN=
+DB_SSL_REJECT_UNAUTHORIZED=false
+```
+
+Copy `client/.env.example` to `client/.env` and fill in:
+
+```env
+# Optional — defaults to the production Render deployment when unset
+VITE_API_URL=http://localhost:4000
 ```
 
 ---
@@ -203,6 +213,42 @@ http://localhost:5173
 | PUT | `/transactions/:id` | Update a transaction |
 | DELETE | `/transactions/:id` | Delete a transaction |
 | POST | `/analyze` | Generate AI financial insights |
+
+---
+
+# ✅ Testing
+
+Run the test suite from each package:
+
+```bash
+npm test --prefix client
+npm test --prefix server
+```
+
+Client tests (Vitest) cover the pure calculation/formatting helpers in
+`client/src/lib/finance.ts`. Server tests (Vitest + Supertest) cover request
+validation and success paths on the transaction routes, with the database
+pool mocked — no live Postgres or OpenAI calls are made.
+
+---
+
+# 🔎 Type Checking
+
+Both packages are TypeScript. Check types without emitting output:
+
+```bash
+npx tsc --noEmit --prefix client
+npx tsc --noEmit --prefix server
+```
+
+---
+
+# 🤝 Contributing
+
+1. Fork the repository and create a feature branch.
+2. Make your changes.
+3. Run `npm test` and `npx tsc --noEmit` in `client/` and `server/`.
+4. Open a pull request describing what changed and why.
 
 ---
 
@@ -301,7 +347,7 @@ https://www.linkedin.com/in/yosefmekonnen
 
 # 📄 License
 
-MIT License
+[MIT License](./LICENSE)
 
 ---
 
