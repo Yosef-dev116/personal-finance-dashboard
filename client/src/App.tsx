@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Area,
   AreaChart,
@@ -14,6 +14,19 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  buildFinancialSummaryInsights,
+  buildMonthlyReports,
+  formatCurrency,
+  formatNetBalance,
+  formatSignedAmount,
+  getNetBalanceClass,
+  getTransactionType,
+  sortTransactions,
+  type SortOption,
+  type Transaction,
+  type TransactionType,
+} from "./lib/finance";
 
 const API_BASE_URL = "https://personal-finance-dashboard-lrap.onrender.com";
 const COLORS = [
@@ -27,7 +40,7 @@ const COLORS = [
 const INCOME_COLOR = "#4ade80";
 const EXPENSE_COLOR = "#f87171";
 
-const SORT_OPTIONS = [
+const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: "newest", label: "Newest first" },
   { value: "oldest", label: "Oldest first" },
   { value: "highest", label: "Highest amount" },
@@ -35,261 +48,38 @@ const SORT_OPTIONS = [
   { value: "category", label: "Category A-Z" },
 ];
 
-const initialForm = {
+interface TransactionFormState {
+  amount: string;
+  category: string;
+  date: string;
+  type: TransactionType;
+}
+
+const initialForm: TransactionFormState = {
   amount: "",
   category: "",
   date: new Date().toISOString().slice(0, 10),
   type: "expense",
 };
 
-function getTransactionType(transaction) {
-  return transaction?.type === "income" ? "income" : "expense";
-}
-
-function sortTransactions(list, sortBy) {
-  const sorted = [...list];
-
-  switch (sortBy) {
-    case "oldest":
-      return sorted.sort(
-        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
-      );
-    case "highest":
-      return sorted.sort((a, b) => Number(b.amount) - Number(a.amount));
-    case "lowest":
-      return sorted.sort((a, b) => Number(a.amount) - Number(b.amount));
-    case "category":
-      return sorted.sort((a, b) =>
-        (a.category || "").localeCompare(b.category || "", undefined, {
-          sensitivity: "base",
-        }),
-      );
-    case "newest":
-    default:
-      return sorted.sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-      );
-  }
-}
-
-function formatCurrency(value) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
-}
-
-function formatSignedAmount(amount, type) {
-  const absolute = formatCurrency(Math.abs(Number(amount) || 0));
-  return type === "income" ? `+${absolute}` : `-${absolute}`;
-}
-
-function getNetBalanceClass(net) {
-  if (net > 0) return "amount-income";
-  if (net < 0) return "amount-expense";
-  return "amount-neutral";
-}
-
-function formatNetBalance(net) {
-  const value = Number(net) || 0;
-  if (value === 0) return formatCurrency(0);
-  return formatSignedAmount(Math.abs(value), value > 0 ? "income" : "expense");
-}
-
-function getMonthKey(dateString) {
-  if (/^\d{4}-\d{2}-\d{2}/.test(dateString)) {
-    return dateString.slice(0, 7);
-  }
-
-  const date = new Date(dateString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
-}
-
-function formatMonthLabel(monthKey) {
-  const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(undefined, {
-    month: "long",
-    year: "numeric",
-  });
-}
-
-function formatShortMonthLabel(monthKey) {
-  const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(undefined, {
-    month: "short",
-    year: "2-digit",
-  });
-}
-
-function buildMonthlyReports(transactions) {
-  const groups = {};
-
-  for (const transaction of transactions) {
-    const key = getMonthKey(transaction.date);
-    const type = getTransactionType(transaction);
-    const amount = Number(transaction.amount);
-
-    if (!groups[key]) {
-      groups[key] = {
-        key,
-        label: formatMonthLabel(key),
-        shortLabel: formatShortMonthLabel(key),
-        transactions: [],
-        income: 0,
-        expenses: 0,
-      };
-    }
-
-    groups[key].transactions.push(transaction);
-
-    if (type === "income") {
-      groups[key].income += amount;
-    } else {
-      groups[key].expenses += amount;
-    }
-  }
-
-  return Object.keys(groups)
-    .sort((a, b) => b.localeCompare(a))
-    .map((key) => {
-      const group = groups[key];
-      const expensesOnly = group.transactions.filter(
-        (transaction) => getTransactionType(transaction) === "expense",
-      );
-
-      const largestExpense = expensesOnly.length
-        ? expensesOnly.reduce((largest, transaction) =>
-            Number(transaction.amount) > Number(largest.amount)
-              ? transaction
-              : largest,
-          )
-        : null;
-
-      const categoryTotals = {};
-      for (const transaction of expensesOnly) {
-        const category = transaction.category || "Other";
-        categoryTotals[category] =
-          (categoryTotals[category] || 0) + Number(transaction.amount);
-      }
-
-      const highestCategoryEntry = Object.entries(categoryTotals).sort(
-        (a, b) => b[1] - a[1],
-      )[0];
-      const net = group.income - group.expenses;
-
-      return {
-        key: group.key,
-        label: group.label,
-        shortLabel: group.shortLabel,
-        income: group.income,
-        expenses: group.expenses,
-        net,
-        count: group.transactions.length,
-        largestExpense,
-        highestCategory: highestCategoryEntry
-          ? {
-              name: highestCategoryEntry[0],
-              amount: highestCategoryEntry[1],
-            }
-          : null,
-      };
-    });
-}
-
-function buildFinancialSummaryInsights(transactions) {
-  const count = transactions.length;
-
-  if (!count) {
-    return [
-      "Your net balance is $0.00 — add income and expenses to see how you're tracking.",
-      "You haven't recorded any income or expenses yet.",
-      "There's no largest expense to highlight yet.",
-      "No spending category stands out yet.",
-      "You've recorded 0 transactions.",
-    ];
-  }
-
-  let totalIncome = 0;
-  let totalExpenses = 0;
-  let largestExpense = null;
-  const categoryTotals = {};
-
-  for (const transaction of transactions) {
-    const type = getTransactionType(transaction);
-    const amount = Number(transaction.amount) || 0;
-
-    if (type === "income") {
-      totalIncome += amount;
-      continue;
-    }
-
-    totalExpenses += amount;
-
-    if (!largestExpense || amount > Number(largestExpense.amount)) {
-      largestExpense = transaction;
-    }
-
-    const category = transaction.category || "Other";
-    categoryTotals[category] = (categoryTotals[category] || 0) + amount;
-  }
-
-  const netBalance = totalIncome - totalExpenses;
-
-  let netInsight;
-  if (netBalance > 0) {
-    netInsight = `You're earning more than you're spending — your net balance is ${formatNetBalance(netBalance)}.`;
-  } else if (netBalance < 0) {
-    netInsight = `You're spending more than you're earning — your net balance is ${formatNetBalance(netBalance)}.`;
-  } else {
-    netInsight = "Your income and expenses are perfectly balanced right now.";
-  }
-
-  const incomeVsExpenseInsight =
-    totalIncome === 0 && totalExpenses === 0
-      ? "You haven't recorded any income or expenses yet."
-      : `You've earned ${formatCurrency(totalIncome)} in income versus ${formatCurrency(totalExpenses)} in expenses.`;
-
-  const largestExpenseInsight = largestExpense
-    ? `Your largest expense was ${formatCurrency(Number(largestExpense.amount))} on ${
-        largestExpense.category || "Other"
-      }.`
-    : "You haven't recorded any expenses yet.";
-
-  const highestCategoryEntry = Object.entries(categoryTotals).sort(
-    (a, b) => b[1] - a[1],
-  )[0];
-  const highestCategoryInsight = highestCategoryEntry
-    ? `${highestCategoryEntry[0]} is your highest expense category at ${formatCurrency(highestCategoryEntry[1])}.`
-    : "No spending category stands out yet.";
-
-  const countLabel = count === 1 ? "transaction" : "transactions";
-  const countInsight = `You've recorded ${count} ${countLabel}.`;
-
-  return [
-    netInsight,
-    incomeVsExpenseInsight,
-    largestExpenseInsight,
-    highestCategoryInsight,
-    countInsight,
-  ];
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function App() {
-  const [transactions, setTransactions] = useState([]);
-  const [form, setForm] = useState(initialForm);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [form, setForm] = useState<TransactionFormState>(initialForm);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [deletingId, setDeletingId] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState(initialForm);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<TransactionFormState>(initialForm);
   const [savingEdit, setSavingEdit] = useState(false);
   const [error, setError] = useState("");
   const [advice, setAdvice] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState("newest");
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [selectedMonthKey, setSelectedMonthKey] = useState("");
 
   useEffect(() => {
@@ -309,13 +99,13 @@ function App() {
 
       setTransactions(data);
     } catch (fetchError) {
-      setError(fetchError.message);
+      setError(getErrorMessage(fetchError));
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleSubmit(event) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     try {
@@ -344,13 +134,13 @@ function App() {
       setTransactions((current) => [data, ...current]);
       setForm(initialForm);
     } catch (submitError) {
-      setError(submitError.message);
+      setError(getErrorMessage(submitError));
     } finally {
       setSubmitting(false);
     }
   }
 
-  function startEdit(transaction) {
+  function startEdit(transaction: Transaction) {
     setEditingId(transaction.id);
     setEditForm({
       amount: String(transaction.amount),
@@ -366,7 +156,7 @@ function App() {
     setEditForm(initialForm);
   }
 
-  async function handleEditSave(event) {
+  async function handleEditSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     try {
@@ -406,13 +196,13 @@ function App() {
       );
       cancelEdit();
     } catch (editError) {
-      setError(editError.message);
+      setError(getErrorMessage(editError));
     } finally {
       setSavingEdit(false);
     }
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(id: string) {
     try {
       setDeletingId(id);
       setError("");
@@ -435,7 +225,7 @@ function App() {
         current.filter((transaction) => transaction.id !== id),
       );
     } catch (deleteError) {
-      setError(deleteError.message);
+      setError(getErrorMessage(deleteError));
     } finally {
       setDeletingId(null);
     }
@@ -468,7 +258,7 @@ function App() {
 
       setAdvice(data.advice);
     } catch (analysisError) {
-      setError(analysisError.message);
+      setError(getErrorMessage(analysisError));
     } finally {
       setAnalyzing(false);
     }
@@ -491,16 +281,19 @@ function App() {
   const expenseChartData = Object.values(
     transactions
       .filter((transaction) => getTransactionType(transaction) === "expense")
-      .reduce((summary, transaction) => {
-        const category = transaction.category || "Other";
+      .reduce<Record<string, { name: string; value: number }>>(
+        (summary, transaction) => {
+          const category = transaction.category || "Other";
 
-        if (!summary[category]) {
-          summary[category] = { name: category, value: 0 };
-        }
+          if (!summary[category]) {
+            summary[category] = { name: category, value: 0 };
+          }
 
-        summary[category].value += Number(transaction.amount);
-        return summary;
-      }, {}),
+          summary[category].value += Number(transaction.amount);
+          return summary;
+        },
+        {},
+      ),
   );
 
   const incomeVsExpenseData = [
@@ -614,7 +407,10 @@ function App() {
                 <select
                   value={form.type}
                   onChange={(event) =>
-                    setForm({ ...form, type: event.target.value })
+                    setForm({
+                      ...form,
+                      type: event.target.value as TransactionType,
+                    })
                   }
                   required
                 >
@@ -698,7 +494,9 @@ function App() {
                         />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(value) => formatCurrency(value)} />
+                    <Tooltip
+                      formatter={(value) => formatCurrency(value as number)}
+                    />
                   </PieChart>
                 </ResponsiveContainer>
               ) : (
@@ -754,7 +552,7 @@ function App() {
                     width={56}
                   />
                   <Tooltip
-                    formatter={(value) => formatCurrency(value)}
+                    formatter={(value) => formatCurrency(value as number)}
                     contentStyle={{
                       background: "rgba(15, 23, 42, 0.95)",
                       border: "1px solid rgba(148, 163, 184, 0.25)",
@@ -940,7 +738,7 @@ function App() {
                       />
                       <Tooltip
                         formatter={(value, name) => [
-                          formatCurrency(value),
+                          formatCurrency(value as number),
                           name === "income"
                             ? "Income"
                             : name === "expenses"
@@ -1006,7 +804,9 @@ function App() {
                 <select
                   id="transaction-sort"
                   value={sortBy}
-                  onChange={(event) => setSortBy(event.target.value)}
+                  onChange={(event) =>
+                    setSortBy(event.target.value as SortOption)
+                  }
                 >
                   {SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1039,7 +839,7 @@ function App() {
                           onChange={(event) =>
                             setEditForm({
                               ...editForm,
-                              type: event.target.value,
+                              type: event.target.value as TransactionType,
                             })
                           }
                           required

@@ -1,31 +1,46 @@
 import { randomUUID } from "node:crypto";
 import cors from "cors";
 import dotenv from "dotenv";
-import express from "express";
+import express, { type Request, type Response } from "express";
 import OpenAI from "openai";
 import { pool } from "./db.js";
 
 dotenv.config();
 
-const ALLOWED_TYPES = new Set(["income", "expense"]);
+type TransactionType = "income" | "expense";
 
-function normalizeTransaction(transaction) {
+interface Transaction {
+  id: string;
+  amount: number;
+  category: string;
+  date: string;
+  type: TransactionType;
+  createdAt: string;
+}
+
+const ALLOWED_TYPES = new Set<TransactionType>(["income", "expense"]);
+
+function normalizeTransaction<T extends { type?: unknown }>(
+  transaction: T,
+): T & { type: TransactionType } {
   return {
     ...transaction,
-    type: ALLOWED_TYPES.has(transaction.type) ? transaction.type : "expense",
+    type: ALLOWED_TYPES.has(transaction.type as TransactionType)
+      ? (transaction.type as TransactionType)
+      : "expense",
   };
 }
 
-function parseTransactionType(type) {
+function parseTransactionType(type: unknown): TransactionType | null {
   if (type === undefined || type === null || type === "") {
     return "expense";
   }
 
-  if (!ALLOWED_TYPES.has(type)) {
+  if (!ALLOWED_TYPES.has(type as TransactionType)) {
     return null;
   }
 
-  return type;
+  return type as TransactionType;
 }
 
 const app = express();
@@ -38,7 +53,7 @@ const openai = process.env.OPENAI_API_KEY
   ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   : null;
 
-app.get("/transactions", async (_req, res) => {
+app.get("/transactions", async (_req: Request, res: Response) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -59,7 +74,7 @@ app.get("/transactions", async (_req, res) => {
   }
 });
 
-app.post("/transactions", async (req, res) => {
+app.post("/transactions", async (req: Request, res: Response) => {
   const { amount, category, date, type } = req.body;
   const transactionType = parseTransactionType(type);
 
@@ -81,7 +96,7 @@ app.post("/transactions", async (req, res) => {
       .json({ error: 'Type must be either "income" or "expense".' });
   }
 
-  const transaction = {
+  const transaction: Transaction = {
     id: randomUUID(),
     amount: Number(amount),
     category: category.trim(),
@@ -120,7 +135,7 @@ app.post("/transactions", async (req, res) => {
   }
 });
 
-app.put("/transactions/:id", async (req, res) => {
+app.put("/transactions/:id", async (req: Request, res: Response) => {
   const { amount, category, date, type } = req.body;
   const transactionType = parseTransactionType(type);
 
@@ -174,7 +189,7 @@ app.put("/transactions/:id", async (req, res) => {
   }
 });
 
-app.delete("/transactions/:id", async (req, res) => {
+app.delete("/transactions/:id", async (req: Request, res: Response) => {
   try {
     const result = await pool.query(
       "DELETE FROM transactions WHERE id = $1 RETURNING id;",
@@ -192,7 +207,7 @@ app.delete("/transactions/:id", async (req, res) => {
   }
 });
 
-app.post("/analyze", async (req, res) => {
+app.post("/analyze", async (req: Request, res: Response) => {
   const submittedTransactions = req.body.transactions;
 
   if (
@@ -214,13 +229,13 @@ app.post("/analyze", async (req, res) => {
   try {
     const normalized = submittedTransactions.map(normalizeTransaction);
 
-    const totalIncome = normalized.reduce((sum, transaction) => {
+    const totalIncome = normalized.reduce((sum: number, transaction) => {
       return transaction.type === "income"
         ? sum + Number(transaction.amount || 0)
         : sum;
     }, 0);
 
-    const totalExpenses = normalized.reduce((sum, transaction) => {
+    const totalExpenses = normalized.reduce((sum: number, transaction) => {
       return transaction.type === "expense"
         ? sum + Number(transaction.amount || 0)
         : sum;
@@ -230,7 +245,7 @@ app.post("/analyze", async (req, res) => {
 
     const expenseCategorySummary = normalized
       .filter((transaction) => transaction.type === "expense")
-      .reduce((summary, transaction) => {
+      .reduce((summary: Record<string, number>, transaction) => {
         const key = transaction.category || "Other";
         summary[key] = (summary[key] || 0) + Number(transaction.amount || 0);
         return summary;
@@ -238,7 +253,7 @@ app.post("/analyze", async (req, res) => {
 
     const incomeCategorySummary = normalized
       .filter((transaction) => transaction.type === "income")
-      .reduce((summary, transaction) => {
+      .reduce((summary: Record<string, number>, transaction) => {
         const key = transaction.category || "Other";
         summary[key] = (summary[key] || 0) + Number(transaction.amount || 0);
         return summary;

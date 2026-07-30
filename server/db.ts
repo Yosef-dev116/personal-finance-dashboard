@@ -5,7 +5,7 @@ dotenv.config();
 
 const { Pool } = pg;
 
-export const pool = new Pool({
+export const pool: pg.Pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: {
     rejectUnauthorized: false,
