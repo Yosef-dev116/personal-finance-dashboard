@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import cors from "cors";
 import dotenv from "dotenv";
 import express, { type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
 import OpenAI from "openai";
 import { pool } from "./db.js";
 
@@ -46,12 +47,22 @@ function parseTransactionType(type: unknown): TransactionType | null {
 const app = express();
 const port = process.env.PORT || 4000;
 
-app.use(cors());
+app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
 app.use(express.json());
 
 const openai = process.env.OPENAI_API_KEY
   ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   : null;
+
+// /analyze is unauthenticated and calls the paid OpenAI API, so it needs
+// its own abuse/cost guardrail independent of the CRUD routes.
+const analyzeRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many analysis requests. Please try again later." },
+});
 
 app.get("/transactions", async (_req: Request, res: Response) => {
   try {
@@ -207,7 +218,7 @@ app.delete("/transactions/:id", async (req: Request, res: Response) => {
   }
 });
 
-app.post("/analyze", async (req: Request, res: Response) => {
+app.post("/analyze", analyzeRateLimit, async (req: Request, res: Response) => {
   const submittedTransactions = req.body.transactions;
 
   if (

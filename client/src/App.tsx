@@ -28,7 +28,9 @@ import {
   type TransactionType,
 } from "./lib/finance";
 
-const API_BASE_URL = "https://personal-finance-dashboard-lrap.onrender.com";
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  "https://personal-finance-dashboard-lrap.onrender.com";
 const COLORS = [
   "#0f766e",
   "#ea580c",
