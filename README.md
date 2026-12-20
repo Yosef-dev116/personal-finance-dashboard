@@ -1,4 +1,4 @@
-# 💰 Personal Finance Dashboard
+# Personal Finance Dashboard
 
 A production-ready **full-stack personal finance management application** built with **React**, **Express.js**, **Node.js**, **PostgreSQL**, and the **OpenAI API**.
 
